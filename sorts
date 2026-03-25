@@ -1,0 +1,74 @@
+import pandas as pd
+
+# 1. Load your dataset
+csv_path = "Week 3 Deliverable (Responses) - Form Responses 1.csv"
+df = pd.read_csv(csv_path)
+
+transitions = []
+
+# 2. Extract all state transitions
+# The Google Form has 8 repeating strategy blocks. We loop through them.
+for i in range(8):
+		# Pandas names duplicate columns by appending .1, .2, etc.
+		suffix = f".{i}" if i > 0 else ""
+		turn1_col = f"Turn 1 - First System action{suffix}"
+
+		if turn1_col in df.columns:
+				turn1_idx = df.columns.get_loc(turn1_col)
+
+				for idx, row in df.iterrows():
+						turn1_action = str(row[turn1_col]).strip() if pd.notna(row[turn1_col]) else None
+
+						# Skip if there is no Turn 1 action
+						if not turn1_action:
+								continue
+
+						# The reaction columns immediately follow the Turn 1 column
+						# We check the next 6 columns for the three specific reactions
+						for offset in range(1, 7):
+								if turn1_idx + offset < len(df.columns):
+										col_name = df.columns[turn1_idx + offset]
+
+										reaction = None
+										if "opens_up" in col_name:
+												reaction = "opens_up"
+										elif "stays_negative" in col_name:
+												reaction = "stays_negative"
+										elif "rejects_help" in col_name:
+												reaction = "rejects_help"
+
+										if reaction:
+												next_action = row[col_name]
+												if pd.notna(next_action):
+														transitions.append({
+																'Current_System_Action': turn1_action,
+																'User_Reaction': reaction,
+																'Next_System_Action': str(next_action).strip()
+														})
+
+# 3. Convert to DataFrame
+tdf = pd.DataFrame(transitions)
+print(f"Total individual transitions extracted: {len(tdf)}")
+
+# 4. Group by State to count the votes
+agg_df = tdf.groupby(['Current_System_Action', 'User_Reaction', 'Next_System_Action']).size().reset_index(name='Votes')
+
+# Sort by the highest votes first
+agg_df = agg_df.sort_values(by=['Current_System_Action', 'User_Reaction', 'Votes'], ascending=[True, True, False])
+
+# 5. Extract the Majority Vote (Consensus)
+# By dropping duplicates on the state and keeping the 'first', we keep the highest voted action
+final_logic = agg_df.drop_duplicates(subset=['Current_System_Action', 'User_Reaction'], keep='first').copy()
+
+# Optional: Calculate total votes and agreement percentage for context
+total_votes = agg_df.groupby(['Current_System_Action', 'User_Reaction'])['Votes'].sum().reset_index(name='Total_Votes')
+final_logic = pd.merge(final_logic, total_votes, on=['Current_System_Action', 'User_Reaction'])
+final_logic['Agreement_Percentage'] = (final_logic['Votes'] / final_logic['Total_Votes'] * 100).round(1)
+
+# 6. Save the final logic to a new CSV
+output_file = "My_Aggregated_Logic.csv"
+final_logic.to_csv(output_file, index=False)
+
+print(f"\nAggregation complete. Saved to {output_file}")
+print("\nPreview of your aggregated logic:")
+print(final_logic.head(10))
